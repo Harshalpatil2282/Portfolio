@@ -10,6 +10,7 @@ const projectRoutes = require("./routes/projects");
 const skillsRoutes = require("./routes/skills");
 const resumeRoutes = require("./routes/resume");
 const { router: authRouter } = require("./routes/auth");
+const healthRoutes = require("./routes/health");
 
 const app = express();
 const PORT = process.env.PORT || 5000;
@@ -25,6 +26,7 @@ app.use("/api/projects", projectRoutes);
 app.use("/api/auth", authRouter);
 app.use("/api/skills", skillsRoutes);
 app.use("/api/resume", resumeRoutes);
+app.use("/api/health", healthRoutes);
 
 // Serve React build in production
 app.use(express.static(path.join(_dirname, "..", "client/build")));
