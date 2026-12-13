@@ -1,0 +1,69 @@
+name: Keep Render Server Awake (9 AM - 9 PM IST)
+
+on:
+  schedule:
+    # 03:30 UTC = 09:00 IST, 15:30 UTC = 21:00 IST.
+    # Runs every 10 min (instead of 14 min) to absorb GitHub Actions queue delay
+    # before Render's 15-minute idle sleep cutoff.
+    - cron: "*/10 3-15 * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: keep-alive-ping
+  cancel-in-progress: true
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+
+    steps:
+      - name: Check IST active window (09:00 - 20:59 IST)
+        id: window
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          IST_HHMM=$(TZ="Asia/Kolkata" date +%H%M)
+          IST_NUM=$((10#$IST_HHMM))
+          echo "Current IST time: $IST_HHMM"
+
+          if [ "$IST_NUM" -ge 900 ] && [ "$IST_NUM" -lt 2100 ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "Outside 09:00-21:00 IST active window; skipping ping so Render stays asleep."
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Ping Render health endpoint
+        if: steps.window.outputs.run == 'true'
+        env:
+          HEALTH_CHECK_URL: ${{ vars.HEALTH_CHECK_URL }}
+          HEALTH_CHECK_TOKEN: ${{ secrets.HEALTH_CHECK_TOKEN }}
+        run: |
+          TARGET_URL="${HEALTH_CHECK_URL:-https://hp-portfolio-ujjo.onrender.com/api/health}"
+
+          if [ -z "$HEALTH_CHECK_TOKEN" ]; then
+            echo "::error::Missing GitHub Secret HEALTH_CHECK_TOKEN. Add it in Repo Settings -> Secrets and variables -> Actions."
+            exit 1
+          fi
+
+          HTTP_CODE=$(curl -sS -o /tmp/health.json -w "%{http_code}" \
+            --connect-timeout 15 \
+            --max-time 50 \
+            --retry 1 \
+            --retry-delay 5 \
+            -H "x-health-token: $HEALTH_CHECK_TOKEN" \
+            "$TARGET_URL")
+
+          echo "Health endpoint responded with HTTP $HTTP_CODE"
+          cat /tmp/health.json
+          echo ""
+
+          if [ "$HTTP_CODE" != "200" ]; then
+            exit 1
+          fi
